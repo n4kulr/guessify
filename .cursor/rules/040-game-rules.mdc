@@ -1,0 +1,41 @@
+---
+description: Game-logic invariants — scoring, snippet timing, matching
+globs: src/match.js,src/titleHint.js,src/itunes.js,src/usePreviewPlayer.js,party/**
+alwaysApply: false
+---
+
+# Game rules (keep these consistent everywhere)
+
+These values define the feel of the game. Keep them in one place and reference the
+constant — don't scatter magic numbers across solo, party, and online.
+
+## Scoring
+
+- Title (base): **+500**
+- Artist (first claim): **+100**
+- Skip: **−40** off this round's title, each
+- Title hint: **−100** off this round's title, once
+- Title payout: `max(0, 500 − skips*40 − (hint ? 100 : 0))`, plus artist if claimed.
+- Skip and hint **only cut the current round's title** — they never touch points
+  already banked.
+- A perfect 5-round game = **3000**.
+
+## Snippet timing
+
+- Snippet grows on skip only: **2 → 4 → 7 → 11 → 16 → 20 seconds**.
+- Title hint unlocks **after 3 skips** (the 11s step).
+- **Wrong guesses never grow the snippet.** Only skip does.
+
+## Matching
+
+- All fuzzy title/artist matching goes through `match.js` — normalize punctuation,
+  strip `feat.` / `remaster`, allow short typos. Don't reimplement matching inline.
+- Near-miss (~85% similar / just outside the typo window) shows "Very close…" in the
+  relevant field instead of a hard wrong.
+- Correct artist first locks + reveals the artist field for everyone in a race; the
+  title still pays.
+
+## Preview integrity
+
+- Resolve previews at play time; cache URLs (`itunes.js`).
+- Dead preview → silent swap from the same pool, **same round preserved**.

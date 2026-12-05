@@ -1,0 +1,39 @@
+---
+description: Server rules — multiplayer Worker (party/) and Vercel API (api/)
+globs: party/**,api/**,wrangler.jsonc
+alwaysApply: false
+---
+
+# Server rules
+
+## Multiplayer Worker (`party/`)
+
+- **Durable Objects hold authoritative room state.** The server decides round
+  progression, who won, and vote outcomes. Clients render what the server sends —
+  don't let a client be the source of truth for score or round state.
+- **Room phase is an explicit state machine** in `src/multiplayer/roomPhase.js`
+  (`empty → lobby → play ⇄ reveal → over`). Change phase only through
+  `Room.enterPhase` / `beginRound` / `endGame`; add new per-round fields to
+  `freshRoundFields`, and new moves to `ROOM_TRANSITIONS` + `src/roomPhase.check.js`.
+- Transport is PartySocket. Keep socket messages small and typed by a clear `type`
+  field; handle unknown message types safely.
+- Each device plays its own audio — there is no shared DJ. Skip unlocks audio for
+  that player only.
+
+## Vercel API (`api/`)
+
+- Spotify **Client Secret stays server-side**. `api/` proxies Spotify; the browser
+  never sees the secret.
+- Session = **encrypted http-only cookie, no DB.** Don't add server-side storage
+  without an explicit decision.
+- Spotify scope is **library + covers only** (playlist/liked read). No streaming
+  scopes.
+- Last.fm and iTunes/Deezer calls that need a key go through `api/`, never the client.
+- `OWNER_REFRESH_TOKEN` (optional) is what lets logged-out visitors browse the
+  owner's shared playlists — treat it as a secret.
+
+## Env & config
+
+- `VITE_*` vars are public and baked in at build time — redeploy after changing them,
+  and never put a secret behind a `VITE_` prefix.
+- Multiplayer host comes from `VITE_PARTYKIT_HOST` (no `https://`).
