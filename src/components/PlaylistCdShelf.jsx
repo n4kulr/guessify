@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDragScroll } from "../useDragScroll.js";
+import { useScrollMemory } from "../useScrollMemory.js";
 
 const TONES = [
   "clear", "white", "black", "grey", "smoke", "amber", "slate", "frost",
@@ -46,6 +47,7 @@ export default function PlaylistCdShelf({ playlists, loadingId, onChoose }) {
   const trayRef = useRef(null);
   const rowRef = useRef(null);
   useDragScroll(scrollRef);
+  useScrollMemory(scrollRef, "playlist-shelf", { ready: playlists.length > 0 });
 
   const pickedPlaylist = picked
     ? playlists.find((p) => p.id === picked) || null

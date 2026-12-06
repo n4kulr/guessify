@@ -3,10 +3,11 @@ import QRCode from "qrcode";
 import { usePartyRoom } from "./usePartyRoom.js";
 import { usePreviewPlayer } from "../usePreviewPlayer.js";
 import { useSpaceTogglePlay } from "../useSpaceTogglePlay.js";
+import { useTypeToGuess } from "../useTypeToGuess.js";
 import { resolvePreview } from "../itunes.js";
 import { isAudioWarm, warmAudioUrl, primePlaylistPreviews, CUE_FAIL_MS } from "../previewWarm.js";
 import { STEPS, TOTAL, MAX_GUESSES, randomAvatar, normalizeAvatar, unlockSecondsFor, PLAYER_COLORS, nextVotesNeeded, activePlayerCount, SKIP_PENALTY, ROUND_COUNT, myRevealedArtist } from "./constants.js";
-import { fireConfetti, shakeEl } from "../fx.js";
+import { celebrateSolve, fireConfetti, shakeEl } from "../fx.js";
 import GuessMedia from "../components/GuessMedia.jsx";
 import VinylDeck from "../components/VinylDeck.jsx";
 import GuessSuggest, { useGuessSuggest } from "../components/GuessSuggest.jsx";
@@ -46,7 +47,7 @@ export default function HostParty({
   raceMode = "classic",
   onExit,
 }) {
-  const { state, status, error, send, playerId: socketPlayerId, titleHint, consumeTitleHint } =
+  const { state, status, error, send, playerId: socketPlayerId, titleHint, consumeTitleHint, pendingGuesses } =
     usePartyRoom(code);
   // Prefer roster host id — handshake/sessionStorage can lag or go stale, which
   // leaves unlockByPlayer lookups stuck at 2s while skip popups still show.
@@ -367,7 +368,7 @@ export default function HostParty({
     const g = guesses[i];
     if (!g || g.playerId !== playerId || g.skip) return;
     lastFxGuess.current = i;
-    if (g.win || g.lockedIn) fireConfetti("title");
+    if (g.win || g.lockedIn) celebrateSolve(rootRef.current);
     else {
       if (g.almostTitle) setAlmostTitle(Date.now());
       if (g.almostArtist) setAlmostArtist(Date.now());
@@ -517,6 +518,7 @@ export default function HostParty({
   }
 
   useSpaceTogglePlay(togglePlay, canPlay && !sharePreview);
+  useTypeToGuess(titleFieldRef, state?.phase === "play" && !lockedIn && !sharePreview);
 
   function startPlay() {
     if (!canPlay || playBusy || localPlaying || phase !== "play") return;
@@ -1015,7 +1017,13 @@ export default function HostParty({
       {error && <div className="error-banner">{error}</div>}
       </div>
 
-      <GuessPopups guesses={state.guesses} myId={playerId} timed={timed} />
+      <GuessPopups
+        guesses={state.guesses}
+        pending={pendingGuesses}
+        me={state.players?.find((p) => p.id === playerId)}
+        myId={playerId}
+        timed={timed}
+      />
     </div>
     {sharePreview && track && (
       <SharePreviewDialog

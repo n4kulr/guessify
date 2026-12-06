@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isCorrect, matchesAnyArtist, isAlmost, isAlmostAnyArtist } from "../match.js";
 import { usePreviewPlayer } from "../usePreviewPlayer.js";
 import { useSpaceTogglePlay } from "../useSpaceTogglePlay.js";
+import { useTypeToGuess } from "../useTypeToGuess.js";
 import {
   isAudioWarm,
   warmAudioUrl,
@@ -10,7 +11,7 @@ import {
   warmUpcomingRounds,
   CUE_FAIL_MS,
 } from "../previewWarm.js";
-import { fireConfetti, shakeEl } from "../fx.js";
+import { celebrateSolve, fireConfetti, shakeEl } from "../fx.js";
 import { loadLocalProfile } from "../localProfile.js";
 import {
   isNoPreviewError,
@@ -362,6 +363,7 @@ export default function Game({
   }
 
   useSpaceTogglePlay(togglePlay, phase === "play" && !!track && !sharePreview);
+  useTypeToGuess(titleFieldRef, phase === "play" && !!track && !resolved && !sharePreview);
 
   function startPlay() {
     if (!track || phase !== "play" || playBusyRef.current || playing || resolved) return;
@@ -446,7 +448,7 @@ export default function Game({
       setOutcome("win");
       setCelebrate(true);
       // A 2s solve should look nothing like a 20s crawl.
-      fireConfetti("title", {
+      celebrateSolve(rootRef.current, {
         intensity: 1 - Math.min(1, solveMs / 1000 / TOTAL),
       });
       playSnippet(null); // full preview until next song

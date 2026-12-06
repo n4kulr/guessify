@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useDragScroll } from "../useDragScroll.js";
+import { useScrollMemory } from "../useScrollMemory.js";
 import { spineMeta } from "../cdSpineMeta.js";
 
 /** Top-down CD tray — slim jewel-case spines, scroll for more; insert opens to the right. */
@@ -10,6 +11,7 @@ export default function ChartCdSpindle({ packs, loadingId, onChoose }) {
   const trayRef = useRef(null);
   const rowRef = useRef(null);
   useDragScroll(scrollRef);
+  useScrollMemory(scrollRef, "chart-spindle", { ready: packs.length > 0 });
 
   const pickedPack = picked
     ? packs.find((p) => p.tag === picked) || null

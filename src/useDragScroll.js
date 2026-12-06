@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { releaseVelocity, startGlide, trimSamples } from "./dragGlide.js";
 
 /**
  * Mouse click-drag for overflow-x shelves.
@@ -6,7 +7,10 @@ import { useEffect } from "react";
  * to scrollLeft — intercepting every trackpad pixel is what felt laggy.
  *
  * Pointermove is bound on window after down so Windows mouse-drag keeps
- * working when the cursor leaves a CD button / the strip.
+ * working when the cursor leaves a CD button / the strip. (Pointer capture
+ * would do the same but retargets the click away from the CD that was pressed.)
+ *
+ * A mouse flick keeps gliding after release (touch already does natively).
  */
 export function useDragScroll(scrollRef, { axis = "x" } = {}) {
   const vertical = axis === "y";
@@ -18,6 +22,19 @@ export function useDragScroll(scrollRef, { axis = "x" } = {}) {
     let startScroll = 0;
     let pointerId = null;
     let suppressClick = false;
+    let samples = [];
+    let cancelGlide = () => {};
+
+    function scrollPos() {
+      return vertical ? el.scrollTop : el.scrollLeft;
+    }
+    /** Move by `d`; false once we hit either end so the glide stops. */
+    function scrollBy(d) {
+      const before = scrollPos();
+      if (vertical) el.scrollTop = before + d;
+      else el.scrollLeft = before + d;
+      return scrollPos() !== before;
+    }
 
     function onMove(e) {
       if (pointerId !== e.pointerId) return;
@@ -30,6 +47,8 @@ export function useDragScroll(scrollRef, { axis = "x" } = {}) {
       }
       if (vertical) el.scrollTop = startScroll - delta;
       else el.scrollLeft = startScroll - delta;
+      const now = performance.now();
+      samples = trimSamples([...samples, { t: now, pos: scrollPos() }], now);
     }
     function onUp(e) {
       if (pointerId != null && e.pointerId !== pointerId) return;
@@ -42,12 +61,16 @@ export function useDragScroll(scrollRef, { axis = "x" } = {}) {
         requestAnimationFrame(() => {
           suppressClick = false;
         });
+        cancelGlide = startGlide(releaseVelocity(samples, performance.now()), scrollBy);
       }
+      samples = [];
     }
     function onDown(e) {
       if (e.pointerType === "touch") return;
       if (e.button !== 0) return;
+      cancelGlide(); // grabbing a moving shelf stops it under the hand
       dragging = false;
+      samples = [];
       startPos = vertical ? e.clientY : e.clientX;
       startScroll = vertical ? el.scrollTop : el.scrollLeft;
       pointerId = e.pointerId;
@@ -62,6 +85,7 @@ export function useDragScroll(scrollRef, { axis = "x" } = {}) {
       let dx = e.deltaY;
       if (e.deltaMode === 1) dx *= 40;
       if (!dx) return;
+      cancelGlide();
       const max = el.scrollWidth - el.clientWidth;
       if (max <= 1) return;
       const next = Math.max(0, Math.min(max, el.scrollLeft + dx));
@@ -84,6 +108,7 @@ export function useDragScroll(scrollRef, { axis = "x" } = {}) {
     el.addEventListener("click", onClickCapture, true);
     el.addEventListener("dragstart", onDragStart);
     return () => {
+      cancelGlide();
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("click", onClickCapture, true);

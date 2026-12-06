@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePartyRoom } from "./usePartyRoom.js";
 import { usePreviewPlayer } from "../usePreviewPlayer.js";
 import { useSpaceTogglePlay } from "../useSpaceTogglePlay.js";
+import { useTypeToGuess } from "../useTypeToGuess.js";
 import { isAudioWarm, warmAudioUrl, CUE_FAIL_MS } from "../previewWarm.js";
 import { STEPS, TOTAL, MAX_GUESSES, randomAvatar, normalizeAvatar, unlockSecondsFor, PLAYER_COLORS, nextVotesNeeded, activePlayerCount, SKIP_PENALTY, myRevealedArtist } from "./constants.js";
 import { accentMatchingTheme } from "../themes.js";
-import { fireConfetti, shakeEl } from "../fx.js";
+import { celebrateSolve, fireConfetti, shakeEl } from "../fx.js";
 import GuessMedia from "../components/GuessMedia.jsx";
 import VinylDeck from "../components/VinylDeck.jsx";
 import GuessSuggest, { useGuessSuggest } from "../components/GuessSuggest.jsx";
@@ -33,7 +34,7 @@ import LobbyRaceModePicker from "./LobbyRaceModePicker.jsx";
 
 export default function GuestApp({ code }) {
   const upper = code.toUpperCase();
-  const { state, playerId, status, error, setError, send, titleHint, consumeTitleHint } =
+  const { state, playerId, status, error, setError, send, titleHint, consumeTitleHint, pendingGuesses } =
     usePartyRoom(upper);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState(() => {
@@ -245,7 +246,7 @@ export default function GuestApp({ code }) {
     const g = guesses[i];
     if (!g || g.playerId !== playerId || g.skip) return;
     lastFxGuess.current = i;
-    if (g.win || g.lockedIn) fireConfetti("title");
+    if (g.win || g.lockedIn) celebrateSolve(rootRef.current);
     else {
       if (g.almostTitle) setAlmostTitle(Date.now());
       if (g.almostArtist) setAlmostArtist(Date.now());
@@ -397,6 +398,7 @@ export default function GuestApp({ code }) {
   }
 
   useSpaceTogglePlay(togglePlay, canPlay && !sharePreview);
+  useTypeToGuess(titleFieldRef, state?.phase === "play" && !lockedIn && !sharePreview);
 
   function startPlay() {
     if (!canPlay || playBusy || localPlaying || state?.phase !== "play") return;
@@ -830,7 +832,13 @@ export default function GuestApp({ code }) {
         {error && <div className="error-banner">{error}</div>}
       </div>
 
-      <GuessPopups guesses={state.guesses} myId={playerId} timed={timed} />
+      <GuessPopups
+        guesses={state.guesses}
+        pending={pendingGuesses}
+        me={me}
+        myId={playerId}
+        timed={timed}
+      />
     </div>
     {sharePreview && track && (
       <SharePreviewDialog

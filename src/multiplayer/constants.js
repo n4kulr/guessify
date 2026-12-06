@@ -63,6 +63,16 @@ export function streakMultiplier(winStreak = 0) {
 /** Timed (45s) rounds: wall-clock length before reveal. */
 export const TIMED_ROUND_MS = 45_000;
 
+/**
+ * Coyote time: the server keeps a timed round open this long past the buzzer.
+ * Clients still show 0:00 at `roundEndsAt`; the grace only absorbs the trip a
+ * guess typed at 0.1s left takes over a phone network, so the buzzer feels fair.
+ */
+export const TIMED_GUESS_GRACE_MS = 300;
+
+/** Minimum gap between one player's guesses (each one rebroadcasts the room). */
+export const GUESS_GAP_MS = 250;
+
 /** Auto title hint: last 10s of a timed round, or 30s into an unsolved classic one. */
 export const HINT_BEFORE_TIMED_END_MS = 10_000;
 export const HINT_AFTER_CLASSIC_MS = 30_000;

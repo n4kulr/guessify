@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isCorrect, matchesAnyArtist, isAlmost, isAlmostAnyArtist } from "../match.js";
 import { usePreviewPlayer } from "../usePreviewPlayer.js";
 import { useSpaceTogglePlay } from "../useSpaceTogglePlay.js";
-import { fireConfetti, shakeEl } from "../fx.js";
+import { useTypeToGuess } from "../useTypeToGuess.js";
+import { celebrateSolve, fireConfetti, shakeEl } from "../fx.js";
 import GuessMedia from "./GuessMedia.jsx";
 import VinylDeck from "./VinylDeck.jsx";
 import GuessSuggest, { useGuessSuggest } from "./GuessSuggest.jsx";
@@ -443,6 +444,7 @@ export default function OnlineRace({ profile, onExit, raceMode: raceModeProp }) 
     togglePlay,
     !!track && (phase === "play" || phase === "reveal") && !sharePreview
   );
+  useTypeToGuess(titleFieldRef, !!track && phase === "play" && !lockedIn && !sharePreview);
 
   function startPlay() {
     if (!track || playBusy || localPlaying || phase !== "play") return;
@@ -617,7 +619,7 @@ export default function OnlineRace({ profile, onExit, raceMode: raceModeProp }) 
       ),
     });
     setPhase("reveal");
-    if (player.id === youId) fireConfetti("title");
+    if (player.id === youId) celebrateSolve(rootRef.current);
   }
 
   // Personal round log + shared solve results when the round resolves.
@@ -768,7 +770,7 @@ export default function OnlineRace({ profile, onExit, raceMode: raceModeProp }) 
       baseTitlePts: titlePts,
     };
     setLockedInIds(Object.keys(roundSolvesRef.current));
-    if (player.id === youId) fireConfetti("title");
+    if (player.id === youId) celebrateSolve(rootRef.current);
     maybeFinishTimedIfAllSolved();
   }
 

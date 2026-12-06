@@ -3,6 +3,12 @@ import { THEMES, applyTheme, paletteFor, markThemeTouched } from "../themes.js";
 import ThemeNudge from "./ThemeNudge.jsx";
 import { SunIcon } from "./icons.jsx";
 
+/**
+ * Hover intent: sweeping the pointer down the menu shouldn't repaint the
+ * whole page for every theme it crosses — only the one you rest on.
+ */
+const PREVIEW_HOVER_MS = 70;
+
 /** Landing only — `/` home or login. Mid-flow paths must not Safari-reload. */
 function isLandingPath() {
   if (typeof window === "undefined") return false;
@@ -21,6 +27,7 @@ export default function ThemeSwitcher({
   const [flash, setFlash] = useState(false);
   const ref = useRef(null);
   const flashTimer = useRef(0);
+  const previewTimer = useRef(0);
   const currentRef = useRef(current);
   const modeRef = useRef(mode);
   currentRef.current = current;
@@ -37,9 +44,16 @@ export default function ThemeSwitcher({
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
-  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(flashTimer.current);
+      clearTimeout(previewTimer.current);
+    },
+    []
+  );
 
   function pick(key) {
+    clearTimeout(previewTimer.current);
     // Lamia's splash plays a song off this tap; the Safari tint reload would
     // throw the tap away (and the song with it), so lamia skips it.
     applyTheme(key, { safariReload: isLandingPath() && key !== "lamia", mode });
@@ -54,10 +68,17 @@ export default function ThemeSwitcher({
   }
 
   function preview(key) {
+    clearTimeout(previewTimer.current);
     applyTheme(key, { persist: false, mode });
   }
 
+  function previewOnHover(key) {
+    clearTimeout(previewTimer.current);
+    previewTimer.current = window.setTimeout(() => preview(key), PREVIEW_HOVER_MS);
+  }
+
   function restore() {
+    clearTimeout(previewTimer.current);
     applyTheme(currentRef.current, { persist: false, mode: modeRef.current });
   }
 
@@ -108,7 +129,7 @@ export default function ThemeSwitcher({
               <button
                 key={key}
                 className={`theme-option ${key === current ? "active" : ""}`}
-                onMouseEnter={() => preview(key)}
+                onMouseEnter={() => previewOnHover(key)}
                 onFocus={() => preview(key)}
                 onClick={() => pick(key)}
               >

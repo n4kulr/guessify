@@ -29,6 +29,14 @@ import {
   isAnswerRevealed,
   freshRoundFields,
 } from "../src/multiplayer/roomPhase.js";
+import {
+  isTimedRoundOver,
+  msUntilTimedRoundCloses,
+  guessGapWaitMs,
+  isStaleRoundAction,
+  isStaleSkip,
+  markMessageSeen,
+} from "../src/multiplayer/roomGuards.js";
 import { titleHintMask } from "../src/titleHint.js";
 import { resolveItunesPreview } from "./itunesPreview.js";
 import { dealPartyTracks } from "../src/deadPreview.js";
@@ -39,7 +47,6 @@ const LEAVE_AFTER_MS = 45 * 60 * 1000;
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
 /** Host + up to 3 guests. */
 const MAX_PLAYERS = 4;
-const GUESS_GAP_MS = 250;
 
 /**
  * Multiplayer room (PartyServer / Cloudflare Durable Object).
@@ -48,6 +55,10 @@ const GUESS_GAP_MS = 250;
 export class Room extends Server {
   state = null; // set when host claims the room
   timedRoundTimer = null;
+  /** playerId → recent client message ids (in memory; a duplicate only matters within seconds). */
+  seenIdsByPlayer = new Map();
+  /** playerId → { msg, sender, timer } — the newest guess waiting out GUESS_GAP_MS. */
+  bufferedGuesses = new Map();
 
   clearTimedRoundTimer() {
     if (this.timedRoundTimer != null) {
@@ -61,7 +72,8 @@ export class Room extends Server {
     if (!this.state || this.state.raceMode !== "timed") return;
     const endsAt = this.state.roundEndsAt || Date.now() + TIMED_ROUND_MS;
     this.state.roundEndsAt = endsAt;
-    const delay = Math.max(0, endsAt - Date.now());
+    // Close after the coyote grace, not at 0:00 — see TIMED_GUESS_GRACE_MS.
+    const delay = msUntilTimedRoundCloses(endsAt);
     this.timedRoundTimer = setTimeout(() => {
       this.timedRoundTimer = null;
       this.finishTimedRound();
@@ -112,7 +124,7 @@ export class Room extends Server {
     if (!this.state) return;
     if (this.state.raceMode !== "timed") return;
     if (this.state.phase !== ROOM_PHASE.PLAY) return;
-    if (!this.state.roundEndsAt || Date.now() < this.state.roundEndsAt) return;
+    if (!isTimedRoundOver(this.state.roundEndsAt)) return;
     this.finishTimedRound();
   }
 
@@ -249,6 +261,15 @@ export class Room extends Server {
     }
     if (!msg || typeof msg !== "object") return;
 
+    // Idempotency: the client's outbox may resend an action after a reconnect
+    // that the room already applied before the socket dropped.
+    const sendingPlayer = msg.id ? this.playerFor(sender) : null;
+    if (sendingPlayer) {
+      let seen = this.seenIdsByPlayer.get(sendingPlayer.id);
+      if (!seen) this.seenIdsByPlayer.set(sendingPlayer.id, (seen = []));
+      if (markMessageSeen(seen, msg.id)) return;
+    }
+
     switch (msg.type) {
       case "host":
         this.handleHost(msg, sender);
@@ -263,13 +284,13 @@ export class Room extends Server {
         this.handleGuess(msg, sender);
         break;
       case "skip":
-        this.handleSkip(sender);
+        this.handleSkip(msg, sender);
         break;
       case "hint":
-        this.handleHint(sender);
+        this.handleHint(msg, sender);
         break;
       case "next":
-        await this.handleNext(sender);
+        await this.handleNext(msg, sender);
         break;
       case "endFrenzy":
         this.handleEndFrenzy(sender);
@@ -617,16 +638,22 @@ export class Room extends Server {
 
   handleGuess(msg, sender) {
     if (!this.state || this.state.phase !== ROOM_PHASE.PLAY) return;
+    if (isStaleRoundAction(this.state, msg)) return;
     const player = this.playerFor(sender);
     if (!player) {
       sender.send(JSON.stringify({ type: "error", error: "Join the race first." }));
       return;
     }
 
-    // Every guess rebroadcasts the whole list — bound its rate and size.
-    const now = Date.now();
-    if (now - (player.lastGuessAt || 0) < GUESS_GAP_MS) return;
-    player.lastGuessAt = now;
+    // Every guess rebroadcasts the whole list, so bound the rate. A guess that
+    // comes in too soon is held, not dropped (input buffering): the newest one
+    // replaces any already waiting and plays once the gap has passed.
+    const waitMs = guessGapWaitMs(player.lastGuessAt);
+    if (waitMs > 0) {
+      this.bufferGuess(player.id, { ...msg, roundIdx: this.state.roundIdx }, sender, waitMs);
+      return;
+    }
+    player.lastGuessAt = Date.now();
     const title = String(msg.title || "").trim().slice(0, 120);
     let artist = String(msg.artist || "").trim().slice(0, 120);
     const timed = this.state.raceMode === "timed";
@@ -688,6 +715,8 @@ export class Room extends Server {
       win: titleOk && this.state.raceMode !== "timed",
       lockedIn: titleOk && this.state.raceMode === "timed",
       artistPts,
+      // Lets the sender swap its optimistic "sending…" popup for this entry.
+      clientId: msg.id ? String(msg.id).slice(0, 64) : null,
     });
 
     if (win && this.state.raceMode === "timed") {
@@ -733,6 +762,16 @@ export class Room extends Server {
 
     this.broadcastState();
     void this.persist();
+  }
+
+  bufferGuess(playerId, msg, sender, waitMs) {
+    const pending = this.bufferedGuesses.get(playerId);
+    if (pending) clearTimeout(pending.timer);
+    const timer = setTimeout(() => {
+      this.bufferedGuesses.delete(playerId);
+      this.handleGuess(msg, sender);
+    }, waitMs);
+    this.bufferedGuesses.set(playerId, { msg, sender, timer });
   }
 
   maybeFinishTimedIfAllSolved() {
@@ -803,8 +842,9 @@ export class Room extends Server {
     void this.persist();
   }
 
-  handleSkip(sender) {
+  handleSkip(msg, sender) {
     if (!this.state || this.state.phase !== ROOM_PHASE.PLAY) return;
+    if (isStaleRoundAction(this.state, msg)) return;
     const player = this.playerFor(sender);
     if (!player) {
       sender.send(JSON.stringify({ type: "error", error: "Join the race first." }));
@@ -813,6 +853,7 @@ export class Room extends Server {
 
     if (!this.state.unlockByPlayer) this.state.unlockByPlayer = {};
     const step = this.state.unlockByPlayer[player.id] ?? 0;
+    if (isStaleSkip(step, msg)) return;
 
     // Already at full unlock — no-op. Never end the round for the whole room.
     if (step >= MAX_GUESSES - 1) return;
@@ -849,8 +890,9 @@ export class Room extends Server {
   }
 
   /** Private title mask — only to the requester, never the raw title. */
-  handleHint(sender) {
+  handleHint(msg, sender) {
     if (!this.state || this.state.phase !== ROOM_PHASE.PLAY) return;
+    if (isStaleRoundAction(this.state, msg)) return;
     const player = this.playerFor(sender);
     if (!player) {
       sender.send(JSON.stringify({ type: "error", error: "Join the race first." }));
@@ -868,8 +910,9 @@ export class Room extends Server {
     sender.send(JSON.stringify({ type: "titleHint", hint }));
   }
 
-  async handleNext(sender) {
+  async handleNext(msg, sender) {
     if (!this.state || this.state.phase !== ROOM_PHASE.REVEAL) return;
+    if (isStaleRoundAction(this.state, msg)) return;
     const player = this.playerFor(sender);
     if (!player) {
       sender.send(JSON.stringify({ type: "error", error: "Join the race first." }));

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createScratchEngine, pointerAngle } from "../vinylScratch.js";
+import { releaseVelocity, startGlide, trimSamples } from "../dragGlide.js";
 
 const SCRUB_THRESHOLD = 0.05; // radians before a drag counts as scrubbing
 
@@ -43,7 +44,15 @@ export default function ScrubbableVinyl({
   const ref = useRef(null);
   const scrubRef = useRef(null);
   const [scrubbing, setScrubbing] = useState(false);
-  const [rot, setRot] = useState(0);
+  const [rot, setRotState] = useState(0);
+  const rotRef = useRef(0);
+  function setRot(deg) {
+    rotRef.current = deg;
+    setRotState(deg);
+  }
+  // After a throw the disc coasts on its release speed before spin resumes.
+  const [coasting, setCoasting] = useState(false);
+  const cancelCoastRef = useRef(() => {});
   // Keep CSS spin class one frame after `spin` goes false so we can sample the angle.
   const [visualSpin, setVisualSpin] = useState(spin);
 
@@ -64,10 +73,16 @@ export default function ScrubbableVinyl({
     onScrubEndRef.current = onScrubEnd;
   });
 
-  useEffect(() => () => detachScrollAbort(), []);
+  useEffect(
+    () => () => {
+      detachScrollAbort();
+      cancelCoastRef.current();
+    },
+    []
+  );
 
   useLayoutEffect(() => {
-    if (scrubbing) return;
+    if (scrubbing || coasting) return;
     if (spin === "fast" || spin === "slow") {
       if (visualSpin !== spin) setVisualSpin(spin);
       return;
@@ -78,7 +93,7 @@ export default function ScrubbableVinyl({
       if (el) setRot(getElementRotationDeg(el));
       setVisualSpin(false);
     }
-  }, [spin, scrubbing, visualSpin]);
+  }, [spin, scrubbing, coasting, visualSpin]);
 
   function onPointerDown(e) {
     if (!enabled) return;
@@ -87,9 +102,13 @@ export default function ScrubbableVinyl({
     const el = ref.current;
     if (!el) return;
     el.setPointerCapture?.(e.pointerId);
+    // Interruptible: catching a coasting disc stops it where it is.
+    cancelCoastRef.current();
+    const wasCoasting = coasting;
+    setCoasting(false);
     const angle = pointerAngle(el, e.clientX, e.clientY);
     const base =
-      visualSpin && !scrubbing ? getElementRotationDeg(el) : rot;
+      visualSpin && !scrubbing && !wasCoasting ? getElementRotationDeg(el) : rotRef.current;
     scrubRef.current = {
       pointerId: e.pointerId,
       startAngle: angle,
@@ -97,6 +116,7 @@ export default function ScrubbableVinyl({
       lastTime: performance.now(),
       baseRot: base,
       scrubbing: false,
+      samples: [],
     };
     detachScrollAbort();
     scrollAbortRef.current = () => endPointer(null, { allowClick: false });
@@ -136,7 +156,9 @@ export default function ScrubbableVinyl({
       const now = performance.now();
       const dt = Math.max(1, now - s.lastTime);
       getScratch().setSpeed(delta / dt);
-      setRot(s.baseRot + ((angle - s.startAngle) * 180) / Math.PI);
+      const next = s.baseRot + ((angle - s.startAngle) * 180) / Math.PI;
+      setRot(next);
+      s.samples = trimSamples([...s.samples, { t: now, pos: next }], now);
     }
 
     s.lastAngle = angle;
@@ -154,12 +176,26 @@ export default function ScrubbableVinyl({
     if (s.scrubbing) {
       setScrubbing(false);
       onScrubEndRef.current?.();
+      // Velocity continuity: a flung record keeps turning and slows down,
+      // then the normal spin picks up from wherever it came to rest.
+      const velocity = allowClick ? releaseVelocity(s.samples, performance.now()) : 0;
+      if (velocity) {
+        setCoasting(true);
+        cancelCoastRef.current = startGlide(
+          velocity,
+          (d) => {
+            setRot(rotRef.current + d);
+          },
+          () => setCoasting(false)
+        );
+      }
       return;
     }
     if (allowClick) onClickRef.current?.();
   }
 
-  const activeSpin = scrubbing ? false : visualSpin;
+  const held = scrubbing || coasting;
+  const activeSpin = held ? false : visualSpin;
   const spinClass =
     activeSpin === "fast"
       ? "spin-fast"
@@ -174,7 +210,7 @@ export default function ScrubbableVinyl({
       tabIndex={enabled && onClick ? 0 : undefined}
       title={title}
       className={`vinyl vinyl--interactive ${className} ${spinClass} ${
-        scrubbing ? "vinyl--scrubbing" : ""
+        held ? "vinyl--scrubbing" : ""
       }`}
       style={{
         ...style,

@@ -149,3 +149,35 @@ export function fireConfetti(mode = "title", { intensity = 0.5 } = {}) {
   if (kind === "victory") drizzleTop(stage, colors, Math.round(60 + 90 * scale));
   else burstBelow(stage, colors, Math.round(45 + 135 * scale));
 }
+
+/** How long a correct solve freezes the board before the payoff. */
+const HITSTOP_MS = 90;
+
+/**
+ * Hitstop + impact frame: on a correct solve, freeze every animation inside
+ * `el` (spinning vinyl, pulses) for a beat and flash the screen once, then run
+ * `then` (the confetti). The pause is what makes the hit register; skipped
+ * under reduced motion so the payoff still fires at once.
+ */
+export function hitstop(el, then) {
+  if (typeof document === "undefined" || !el || reducedMotion()) {
+    then?.();
+    return;
+  }
+  el.classList.add("is-hitstop");
+  const flash = document.createElement("div");
+  flash.className = "fx-impact-frame";
+  flash.setAttribute("aria-hidden", "true");
+  document.body.appendChild(flash);
+  setTimeout(() => {
+    el.classList.remove("is-hitstop");
+    then?.();
+  }, HITSTOP_MS);
+  flash.addEventListener("animationend", () => flash.remove());
+  setTimeout(() => flash.remove(), 600); // in case animationend never fires
+}
+
+/** Correct-title payoff: hitstop on the board, then the confetti burst. */
+export function celebrateSolve(el, confettiOptions) {
+  hitstop(el, () => fireConfetti("title", confettiOptions));
+}

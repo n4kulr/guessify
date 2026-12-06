@@ -3290,6 +3290,10 @@ button.footer-privacy:hover {
 .mp-guess-popup.win {
   background: color-mix(in srgb, var(--main-color) 22%, var(--bg-color));
 }
+/* Optimistic: our guess shows the instant we send it, dimmed until the room rules. */
+.mp-guess-popup.is-pending { opacity: 0.6; }
+.mp-guess-popup.is-pending .mp-guess-popup-body { color: var(--text-color); }
+.mp-guess-popup.is-confirmed { animation: none; }
 .mp-guess-popup-avatar {
   flex: none;
 }
@@ -3326,7 +3330,7 @@ button.footer-privacy:hover {
 .game-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
 .scoreboard { position: relative; display: flex; align-items: baseline; gap: 8px; color: var(--sub-color); font-size: 13px; }
 .scoreboard-label { text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
-.scoreboard-value { font-size: 20px; font-weight: 700; color: var(--main-color); }
+.scoreboard-value { font-size: 20px; font-weight: 700; color: var(--main-color); font-variant-numeric: tabular-nums; }
 .points-float {
   position: absolute; right: 0; top: -4px;
   color: var(--main-color); font-weight: 700; font-size: 18px;
@@ -6290,4 +6294,26 @@ button.footer-privacy:hover {
   text-align: center;
   font-size: 12px;
   color: var(--sub-color);
+}
+
+/* Hitstop: a correct solve freezes the board for a beat before the confetti. */
+.is-hitstop,
+.is-hitstop * {
+  animation-play-state: paused !important;
+}
+/* Impact frame: one bright flash in the theme accent, gone in ~1/6s. */
+.fx-impact-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  pointer-events: none;
+  background: var(--main-color);
+  animation: fx-impact-frame 0.16s ease-out forwards;
+}
+@keyframes fx-impact-frame {
+  from { opacity: 0.22; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-impact-frame { display: none; }
 }
