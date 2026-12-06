@@ -154,9 +154,8 @@ export function fireConfetti(mode = "title", { intensity = 0.5 } = {}) {
 const HITSTOP_MS = 90;
 
 /**
- * Hitstop + impact frame: on a correct solve, freeze every animation inside
- * `el` (spinning vinyl, pulses) for a beat and flash the screen once, then run
- * `then` (the confetti). The pause is what makes the hit register; skipped
+ * Hitstop: on a correct solve, freeze every animation inside `el` (spinning
+ * vinyl, pulses) for a beat, then run `then` (the confetti). The pause is what makes the hit register; skipped
  * under reduced motion so the payoff still fires at once.
  */
 export function hitstop(el, then) {
@@ -165,16 +164,10 @@ export function hitstop(el, then) {
     return;
   }
   el.classList.add("is-hitstop");
-  const flash = document.createElement("div");
-  flash.className = "fx-impact-frame";
-  flash.setAttribute("aria-hidden", "true");
-  document.body.appendChild(flash);
   setTimeout(() => {
     el.classList.remove("is-hitstop");
     then?.();
   }, HITSTOP_MS);
-  flash.addEventListener("animationend", () => flash.remove());
-  setTimeout(() => flash.remove(), 600); // in case animationend never fires
 }
 
 /** Correct-title payoff: hitstop on the board, then the confetti burst. */

@@ -6301,19 +6301,3 @@ button.footer-privacy:hover {
 .is-hitstop * {
   animation-play-state: paused !important;
 }
-/* Impact frame: one bright flash in the theme accent, gone in ~1/6s. */
-.fx-impact-frame {
-  position: fixed;
-  inset: 0;
-  z-index: 9998;
-  pointer-events: none;
-  background: var(--main-color);
-  animation: fx-impact-frame 0.16s ease-out forwards;
-}
-@keyframes fx-impact-frame {
-  from { opacity: 0.22; }
-  to { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fx-impact-frame { display: none; }
-}
